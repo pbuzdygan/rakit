@@ -296,6 +296,7 @@ CREATE TABLE IF NOT EXISTS servers (
   inventory_published_signature TEXT,
   status TEXT NOT NULL DEFAULT 'unknown',
   health_checked_at TEXT,
+  health_boot_id TEXT,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(linked_device_id) REFERENCES cabinet_devices(id) ON DELETE SET NULL,
@@ -359,6 +360,7 @@ CREATE TABLE IF NOT EXISTS server_update_status (
   last_update_at TEXT,
   last_update_result TEXT,
   last_update_task_id INTEGER,
+  last_reboot_at TEXT,
   raw_result_json TEXT,
   FOREIGN KEY(server_id) REFERENCES servers(id) ON DELETE CASCADE,
   CHECK(check_result IN ('never', 'ok', 'partial', 'failed', 'stale'))

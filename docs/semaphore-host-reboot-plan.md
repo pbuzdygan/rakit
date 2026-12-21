@@ -1,7 +1,15 @@
 # Plan naprawy restartu hosta Semaphore
 
 Data: 2026-10-09
-Status: do realizacji
+Status: rozpoczęty. Pierwszy etap obejmuje odczyt stanu hosta i uporządkowanie wyników zwykłych restartów. Osobny przepływ restartu hosta Semaphore jest nadal do wdrożenia.
+
+## Pierwszy etap
+
+- Playbook Health zwraca dla Linuksa `boot_id` oraz stan `/var/run/reboot-required`. Rakit zapisuje identyfikator z ostatniego aktualnego wyniku Health. Dotychczasowe logi pozostają obsługiwane. Przyszłe przygotowanie restartu musi wykonać świeżą kontrolę i zapisać jej identyfikator przy konkretnej operacji.
+- Zwykły playbook Reboot odczytuje znacznik po ponownym połączeniu. Rakit uwzględnia ten odczyt zarówno dla akcji uruchamianych z interfejsu, jak i dla zadań importowanych. Porównuje czasy restartów i kontroli pakietów przed zmianą kolumny Reboot.
+- W bieżącej integracji projekt i szablony są konfigurowane w profilu Semaphore, a operacje celują w alias Ansible z katalogu serwerów. Kolejny etap powinien powiązać profil z identyfikatorem serwera z katalogu. Przy zdalnym runnerze należy wskazać również host runnera, jeżeli jego restart przerwie wykonanie.
+- W aktualnym API Semaphore zatrzymanie zadania jest dostępne przez `POST /api/project/{project_id}/tasks/{task_id}/stop`. Na wdrożonej wersji trzeba sprawdzić, czy zatrzymanie aktualizuje status osieroconego zadania. [OpenAPI Semaphore](https://raw.githubusercontent.com/semaphoreui/semaphore/develop/api-docs.yml)
+- Dla systemd kandydatem jest timer przejściowy uruchamiany przez `systemd-run --on-active`. Przed wdrożeniem należy sprawdzić timer z nieszkodliwą komendą po zamknięciu sesji SSH, a następnie wykonać kontrolowany restart w oknie serwisowym. [Dokumentacja systemd-run](https://www.freedesktop.org/software/systemd/man/261/systemd-run.html)
 
 ## Problem
 
@@ -112,5 +120,3 @@ Doraźna obsługa: zakończyć osierocone zadanie w Semaphore i wykonać śwież
 5. Dodać prezentację etapów, aktualizację danych oraz obsługę osieroconych zadań.
 6. Wykonać testy i zaktualizować instrukcję wdrożenia.
 7. Po osobnym zleceniu wykonać kontrolowany restart hosta Semaphore.
-
-Plan jest zapisany do późniejszej realizacji. Kod aplikacji nie został zmieniony w ramach zapisu planu.

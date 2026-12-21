@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTaskLaunchPayload, templateAllowsHostLimit } from '../semaphoreClient.js';
-import { parseRakitOperationResult, parseRakitTaskResult } from '../semaphoreResults.js';
+import { parseRakitHealthResult, parseRakitOperationResult, parseRakitTaskResult } from '../semaphoreResults.js';
 
 test('task launch payload carries the selected host in current and legacy Semaphore fields', () => {
   assert.deepEqual(buildTaskLaunchPayload(12, 'buzhulk-dev'), {
@@ -75,4 +75,23 @@ Failed to run task: exit status 4`;
     host: 'buzhulk-dev', action: 'update_packages', changed: true, rebootRequired: false,
   });
   assert.equal(parseRakitOperationResult(output, 'buzpi01', 'update_packages'), null);
+});
+
+test('reads boot and reboot marker observations from health output for the selected host', () => {
+  const marker = 'RAKIT_HEALTH_V1=';
+  const bootId = 'cddb6df0-6cc0-40e6-bb62-100985c4d2cc';
+  const output = [
+    { host: 'buzhulk', bootId: bootId.toUpperCase(), rebootRequired: true },
+    { host: 'buzhulk-dev', bootId: 'invalid', rebootRequired: 'false' },
+    { host: 'legacy' },
+  ].map((record) => marker + JSON.stringify(record)).join('\n');
+
+  const observed = parseRakitHealthResult(output, 'buzhulk');
+  assert.equal(observed.bootId, bootId);
+  assert.equal(observed.rebootRequired, true);
+  for (const host of ['buzhulk-dev', 'legacy']) {
+    const result = parseRakitHealthResult(output, host);
+    assert.equal(result.bootId, null);
+    assert.equal(result.rebootRequired, null);
+  }
 });

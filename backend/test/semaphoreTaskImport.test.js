@@ -113,3 +113,20 @@ test('imports package operations and does not let an older reboot invalidate a n
   assert.equal(row.check_result, 'ok');
   assert.equal(row.reboot_required, 1);
 });
+
+test('uses the post-reboot marker and keeps it when an older reboot is imported later', async (t) => {
+  const run = (rebootRequired) => `RAKIT_OPERATION_V1={"host":"buzhulk","action":"reboot","changed":true,"rebootRequired":${rebootRequired}}`;
+  const f = fixture(t, run(true));
+  const reboot = { ...task, template_id: 13, end: '2026-10-09T10:00:00.500Z' };
+  await f.importer(profile, {}, reboot);
+  const olderImport = createSemaphoreTaskImporter({
+    db: { prepare: (sql) => f.sqlite.prepare(sql), transaction: (callback) => callback },
+    getTaskOutput: async () => run(false),
+    recordAudit: () => {},
+  });
+  await olderImport(profile, {}, { ...reboot, id: 85, end: '2026-10-09T10:00:00.100Z' });
+  const row = f.sqlite.prepare('SELECT check_result, reboot_required, last_reboot_at FROM server_update_status WHERE server_id=1').get();
+  assert.equal(row.check_result, 'stale');
+  assert.equal(row.reboot_required, 1);
+  assert.equal(row.last_reboot_at, '2026-10-09 10:00:00.500');
+});

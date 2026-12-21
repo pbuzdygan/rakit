@@ -5,6 +5,19 @@
   become: false
 
   tasks:
+    - name: Read the Linux boot identifier
+      ansible.builtin.slurp:
+        src: /proc/sys/kernel/random/boot_id
+      register: rakit_boot_id
+      when: ansible_facts.system == 'Linux'
+
+    - name: Read the reboot-required marker
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+        get_checksum: false
+      register: rakit_health_reboot_marker
+      when: ansible_facts.system == 'Linux'
+
     - name: Read root filesystem usage
       ansible.builtin.command:
         argv:
@@ -19,6 +32,8 @@
         msg: >-
           RAKIT_HEALTH_V1={{ {
             'host': inventory_hostname,
+            'bootId': (rakit_boot_id.content | b64decode | trim) if rakit_boot_id.content is defined else none,
+            'rebootRequired': rakit_health_reboot_marker.stat.exists if rakit_health_reboot_marker.stat is defined else none,
             'kernel': ansible_facts.kernel,
             'uptimeSeconds': ansible_facts.uptime_seconds | default(0),
             'memoryMb': ansible_facts.memtotal_mb | default(0),

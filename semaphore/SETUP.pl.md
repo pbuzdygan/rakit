@@ -221,4 +221,11 @@ Security i Reboot. `Server health` aktualizuje Health i Last health.
 Ta zmiana wymaga wdrożenia nowej wersji aplikacji Rakit; sama podmiana
 playbooków w Semaphore nie zmienia sposobu importu wyników.
 
+Od 1.4.3 zaktualizowany `Server health` zapisuje identyfikator uruchomienia Linuksa
+w wyniku Health. Zaktualizowany `Reboot server` odczytuje po powrocie hosta
+`/var/run/reboot-required`, na podstawie którego Rakit aktualizuje kolumnę Reboot.
+Wdróż nową wersję aplikacji i podmień playbooki w repozytorium połączonym
+z Semaphore. Postęp obsługi restartu hosta Semaphore opisuje
+[plan restartu hosta](../docs/semaphore-host-reboot-plan.md).
+
 Jeśli APT zgłasza brak dostępu do `/var/lib/dpkg/lock-frontend`, zadanie nie otrzymało uprawnień root. Dla wariantu A sprawdź sekret `Rakit Sudo` i przypisanie `Become Key = Rakit Sudo` do inventory. Dla wariantu B sprawdź regułę przez `sudo visudo -cf /etc/sudoers.d/90-ansible` i ustaw `Become Key = None`. Sam działający `Check updates` nie potwierdza poprawnego sudo, jeżeli cache APT był jeszcze aktualny; dołączone playbooki wykonują teraz osobny test efektywnego UID.

@@ -1,4 +1,5 @@
 import { parseRakitHealthResult, parseRakitOperationResult, parseRakitTaskResult } from './semaphoreResults.js';
+import { saveRebootResult } from './serverRebootStatus.js';
 
 // Only the four explicitly mapped templates may update Rakit server state.
 export const describeSemaphoreTaskImport = (profile, task) => {
@@ -94,10 +95,7 @@ export const createSemaphoreTaskImporter = ({
         } else if (action === 'reboot') {
           const result = parseRakitOperationResult(output, server.ansible_alias, action);
           if (result) {
-            db.prepare(`
-              UPDATE server_update_status SET reboot_required=0, check_result='stale'
-              WHERE server_id=? AND (checked_at IS NULL OR datetime(checked_at) <= COALESCE(datetime(?), CURRENT_TIMESTAMP))
-            `).run(server.id, finishedAt);
+            saveRebootResult(db, server.id, result, finishedAt);
             insertExternalServerAction(profile, task, server, action, 'Server reboot completed; health data is stale');
             hostResultImported = true;
           }

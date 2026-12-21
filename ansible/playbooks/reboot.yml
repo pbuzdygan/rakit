@@ -20,11 +20,18 @@
         post_reboot_delay: 10
         test_command: whoami
 
+    - name: Read the reboot-required marker after reconnecting
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+        get_checksum: false
+      register: rakit_reboot_marker
+
     - name: Emit the reboot operation result
       ansible.builtin.debug:
         msg: >-
           RAKIT_OPERATION_V1={{ {
             'host': inventory_hostname,
             'action': 'reboot',
-            'changed': true
+            'changed': true,
+            'rebootRequired': rakit_reboot_marker.stat.exists
           } | to_json }}

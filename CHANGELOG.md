@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.4.3]
+
+### Bug fixes
+- Use the post-reboot marker to update the Reboot column after a managed restart, and protect newer results from older Semaphore tasks.
+- Upgrade Vite, body-parser and qs to patched versions, and override ExcelJS's unzipper dependency with 0.12.5 while preserving XLSX support.
+
+### Improvements
+- Collect Linux boot identifiers and reboot markers through Semaphore health checks as groundwork for verifying restarts of the Semaphore host.
+- Update backend and frontend dependencies and bump GitHub Actions to `actions/setup-node` 7.2.0 and `docker/login-action` 4.8.0.
+
 ## [1.4.2]
 
 ### New features

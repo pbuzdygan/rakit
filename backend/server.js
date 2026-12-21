@@ -13,6 +13,7 @@ import { buildTaskLaunchPayload, SemaphoreClient, normalizeSemaphoreUrl, templat
 import { parseRakitHealthResult, parseRakitOperationResult, parseRakitTaskResult } from './semaphoreResults.js';
 import { encodeRakitCatalog, parseSemaphoreInventory } from './inventory.js';
 import { createSemaphoreTaskImporter, describeSemaphoreTaskImport } from './semaphoreTaskImport.js';
+import { resultTimeSql, saveRebootResult } from './serverRebootStatus.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1168,6 +1169,7 @@ const mapServerRow = (row) => {
   uptimeSeconds: row.uptime_seconds ?? null,
   lastCheckedAt: toUtcISOString(row.checked_at),
   lastHealthAt: toUtcISOString(row.health_checked_at),
+  lastHealthBootId: row.health_boot_id ?? null,
   checkResult: row.check_result ?? 'never',
   lastUpdateAt: toUtcISOString(row.last_update_at),
   lastUpdateResult: row.last_update_result ?? 'never',
@@ -1612,8 +1614,6 @@ const getSemaphoreTaskOutput = async (client, projectId, taskId) => {
   }
 };
 
-const resultTimeSql = 'COALESCE(datetime(?), CURRENT_TIMESTAMP)';
-
 const saveUpdateCheckResult = (serverId, result, taskId, finishedAt) => {
   return db.prepare(`
     INSERT INTO server_update_status(server_id, updates_available, security_updates, reboot_required, kernel, uptime_seconds, checked_at, check_result, source_task_id, raw_result_json)
@@ -1623,7 +1623,8 @@ const saveUpdateCheckResult = (serverId, result, taskId, finishedAt) => {
       reboot_required=excluded.reboot_required, kernel=excluded.kernel, uptime_seconds=excluded.uptime_seconds,
       checked_at=excluded.checked_at, check_result='ok', source_task_id=excluded.source_task_id,
       raw_result_json=excluded.raw_result_json
-    WHERE server_update_status.checked_at IS NULL OR datetime(excluded.checked_at) >= datetime(server_update_status.checked_at)
+    WHERE (server_update_status.checked_at IS NULL OR julianday(excluded.checked_at) >= julianday(server_update_status.checked_at))
+      AND (last_reboot_at IS NULL OR julianday(excluded.checked_at) > julianday(last_reboot_at))
   `).run(serverId, result.updates, result.security, result.rebootRequired ? 1 : 0, result.kernel || null, result.uptimeSeconds, finishedAt, taskId, JSON.stringify(result));
 };
 
@@ -1632,7 +1633,8 @@ const saveUpdateCheckFailure = (serverId, taskId, finishedAt, checkResult = 'fai
   VALUES (?, ${resultTimeSql}, ?, ?)
   ON CONFLICT(server_id) DO UPDATE SET
     checked_at=excluded.checked_at, check_result=excluded.check_result, source_task_id=excluded.source_task_id
-  WHERE server_update_status.checked_at IS NULL OR datetime(excluded.checked_at) >= datetime(server_update_status.checked_at)
+  WHERE (server_update_status.checked_at IS NULL OR julianday(excluded.checked_at) >= julianday(server_update_status.checked_at))
+    AND (last_reboot_at IS NULL OR julianday(excluded.checked_at) > julianday(last_reboot_at))
 `).run(serverId, finishedAt, checkResult, taskId);
 
 const markActionHostSuccess = (actionId, semaphoreStatus) => {
@@ -1640,17 +1642,17 @@ const markActionHostSuccess = (actionId, semaphoreStatus) => {
   db.prepare("UPDATE server_actions SET status='success', error_message=NULL WHERE id=?").run(actionId);
 };
 
-const saveHealthStatus = (serverId, healthStatus, finishedAt) => db.prepare(`
+const saveHealthStatus = (serverId, healthStatus, finishedAt, bootId = null) => db.prepare(`
   UPDATE servers
   SET status=CASE WHEN status='maintenance' THEN status ELSE ? END,
-      health_checked_at=${resultTimeSql}
+      health_checked_at=${resultTimeSql}, health_boot_id=?
   WHERE id=? AND ansible_enabled=1
-    AND (health_checked_at IS NULL OR datetime(health_checked_at) <= ${resultTimeSql})
-`).run(healthStatus, finishedAt, serverId, finishedAt);
+    AND (health_checked_at IS NULL OR julianday(health_checked_at) <= julianday(${resultTimeSql}))
+`).run(healthStatus, finishedAt, bootId, serverId, finishedAt);
 
 const saveHealthResult = (serverId, result, finishedAt) => {
   const save = db.transaction(() => {
-    const state = saveHealthStatus(serverId, 'online', finishedAt);
+    const state = saveHealthStatus(serverId, 'online', finishedAt, result.bootId ?? null);
     if (!state.changes) return state;
     db.prepare(`
       INSERT INTO server_update_status(server_id, kernel, uptime_seconds)
@@ -1669,13 +1671,15 @@ const saveUpdateOperationResult = (serverId, result, taskId, finishedAt) => {
     INSERT INTO server_update_status(server_id, updates_available, security_updates, reboot_required, check_result, last_update_at, last_update_result, last_update_task_id)
     VALUES (?, NULL, NULL, ?, 'stale', ${resultTimeSql}, 'success', ?)
     ON CONFLICT(server_id) DO UPDATE SET
-      updates_available=CASE WHEN server_update_status.checked_at > excluded.last_update_at THEN server_update_status.updates_available ELSE NULL END,
-      security_updates=CASE WHEN server_update_status.checked_at > excluded.last_update_at THEN server_update_status.security_updates ELSE NULL END,
-      reboot_required=CASE WHEN server_update_status.checked_at > excluded.last_update_at THEN server_update_status.reboot_required ELSE excluded.reboot_required END,
-      check_result=CASE WHEN server_update_status.checked_at > excluded.last_update_at THEN server_update_status.check_result ELSE 'stale' END,
+      updates_available=CASE WHEN julianday(server_update_status.checked_at) > julianday(excluded.last_update_at) THEN server_update_status.updates_available ELSE NULL END,
+      security_updates=CASE WHEN julianday(server_update_status.checked_at) > julianday(excluded.last_update_at) THEN server_update_status.security_updates ELSE NULL END,
+      reboot_required=CASE
+        WHEN MAX(COALESCE(julianday(checked_at), 0), COALESCE(julianday(last_reboot_at), 0)) >= julianday(excluded.last_update_at)
+        THEN server_update_status.reboot_required ELSE excluded.reboot_required END,
+      check_result=CASE WHEN julianday(server_update_status.checked_at) > julianday(excluded.last_update_at) THEN server_update_status.check_result ELSE 'stale' END,
       last_update_at=excluded.last_update_at,
       last_update_result='success', last_update_task_id=excluded.last_update_task_id
-    WHERE server_update_status.last_update_at IS NULL OR datetime(excluded.last_update_at) >= datetime(server_update_status.last_update_at)
+    WHERE server_update_status.last_update_at IS NULL OR julianday(excluded.last_update_at) >= julianday(server_update_status.last_update_at)
   `).run(serverId, result?.rebootRequired == null ? null : result.rebootRequired ? 1 : 0, finishedAt, taskId);
 };
 
@@ -1685,7 +1689,7 @@ const saveFailedUpdateOperation = (serverId, taskId, finishedAt) => {
     VALUES (?, 'stale', ${resultTimeSql}, 'failed', ?)
     ON CONFLICT(server_id) DO UPDATE SET
       last_update_at=excluded.last_update_at, last_update_result='failed', last_update_task_id=excluded.last_update_task_id
-    WHERE server_update_status.last_update_at IS NULL OR datetime(excluded.last_update_at) >= datetime(server_update_status.last_update_at)
+    WHERE server_update_status.last_update_at IS NULL OR julianday(excluded.last_update_at) >= julianday(server_update_status.last_update_at)
   `).run(serverId, finishedAt, taskId);
 };
 
@@ -2973,7 +2977,7 @@ const reconcileServerAction = async (actionId) => {
     const output = await getSemaphoreTaskOutput(client, profile.project_id, actionRow.semaphore_task_id);
     const result = server ? parseRakitOperationResult(output, server.ansibleAlias, 'reboot') : null;
     if (result || status === 'success') {
-      db.prepare("UPDATE server_update_status SET reboot_required=0, check_result='stale' WHERE server_id=?").run(actionRow.server_id);
+      saveRebootResult(db, actionRow.server_id, result, finishedAt);
       if (result) markActionHostSuccess(actionId, status);
       const suffix = status === 'success' ? '' : ' · result saved before task failure';
       db.prepare('UPDATE server_actions SET result_summary=? WHERE id=?').run(`Server reboot completed; health data is stale${suffix}`, actionId);
