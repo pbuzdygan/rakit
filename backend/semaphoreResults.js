@@ -1,6 +1,11 @@
 const clampText = (value, max = 120) =>
   typeof value === 'string' ? value.trim().slice(0, max) : '';
 
+const normalizeBootId = (value) => {
+  const parsed = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(parsed) ? parsed : null;
+};
+
 const stripTerminalFormatting = (value) => String(value ?? '')
   .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '');
 
@@ -104,6 +109,8 @@ export const parseRakitHealthResult = (output, expectedAlias) => {
     return {
       host: result.host,
       kernel: clampText(result.kernel, 120),
+      bootId: normalizeBootId(result.bootId),
+      rebootRequired: typeof result.rebootRequired === 'boolean' ? result.rebootRequired : null,
       uptimeSeconds: numeric(result.uptimeSeconds, Number.MAX_SAFE_INTEGER),
       memoryMb: numeric(result.memoryMb, 100_000_000),
       processorVcpus: numeric(result.processorVcpus, 1_000_000),
@@ -122,7 +129,7 @@ export const parseRakitOperationResult = (output, expectedAlias, expectedAction)
       host: result.host,
       action: result.action,
       changed: Boolean(result.changed),
-      rebootRequired: result.rebootRequired == null ? null : Boolean(result.rebootRequired),
+      rebootRequired: typeof result.rebootRequired === 'boolean' ? result.rebootRequired : null,
     };
   }
   return null;
